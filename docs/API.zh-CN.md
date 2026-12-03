@@ -16,7 +16,7 @@
 
 ```bash
 curl -s http://127.0.0.1:7788/api/ping
-# {"impl":"go","ok":true,"time":"2026-11-16T22:41:07+08:00","version":"1.10.1"}
+# {"impl":"go","ok":true,"time":"2026-11-16T22:41:07+08:00","version":"1.10.2"}
 
 curl -s http://127.0.0.1:7788/api/servers -H 'x-panel: 1'
 ```
@@ -116,6 +116,15 @@ curl -s http://127.0.0.1:7788/api/servers -H 'x-panel: 1'
 | POST | `/api/file/delete` | `server, path` | 删文件或目录 |
 | POST | `/api/file/chmod` | `server, path, mode ("755"), recursive` | 只改 mode 位 |
 | POST | `/api/file/batch` | `server, action ("chmod"\|"delete"\|"copy"\|"move"), paths[], mode, recursive, dest` | 批量操作 |
+| POST | `/api/file/compress` | `server, paths[], dest, format ("tar.gz"\|"zip"\|"tar"\|"tar.bz2"\|"tar.xz"), overwrite` | 在服务器上打包，返回 `path/size/count` |
+| POST | `/api/file/extract` | `server, path, dest, overwrite` | 解压到 `dest`（不存在会自动建），返回 `path/count` |
+
+`/api/file/upload` 的 `name` 换成 `rel`（形如 `theme/inc/a.php`）时按相对路径落盘，缺的父目录自动创建，
+用于文件夹上传；`rel` 里出现绝对路径、`..`、反斜杠一律 400。
+
+`/api/file/compress` 的 `overwrite=false` 时同名归档已存在会 400；`dest` 落在被压缩目录内部也拒绝
+（否则 tar 会边写边读）。`/api/file/extract` 会先列包内条目，含绝对路径或 `../` 的包整包拒绝；
+`overwrite=false` 时 zip 用 `-n`、tar 用 `--skip-old-files`，单文件 `gz`/`xz` 目标已存在则直接报错。
 
 ## 数据库
 

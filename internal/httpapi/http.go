@@ -34,7 +34,7 @@ import (
 )
 
 // Version 与早期实现保持同一版本号，方便对照。
-const Version = "1.10.1"
+const Version = "1.10.2"
 
 // App 聚合全部依赖。
 type App struct {
@@ -88,6 +88,7 @@ func (e *errStatus) Error() string { return "" }
 
 func writeErr(w http.ResponseWriter, err error) {
 	var br *dbx.BadRequest
+	var inv *sshc.InvalidInputError
 	var need *store.VaultNeedPassword
 	var bad *store.VaultBadPassword
 	var out *store.VaultLockedOut
@@ -115,6 +116,9 @@ func writeErr(w http.ResponseWriter, err error) {
 			"serverId": need.ServerID, "lockedUntil": need.LockedUntil,
 		})
 	case errors.As(err, &br):
+		writeJSON(w, 400, map[string]string{"error": msg})
+	case errors.As(err, &inv):
+		// 参数本身不合规（路径、格式、目标已存在…），是调用方能改的，按 400 回
 		writeJSON(w, 400, map[string]string{"error": msg})
 	default:
 		writeJSON(w, 500, map[string]string{"error": msg})
@@ -1815,20 +1819,42 @@ func init() {
 		}
 		dir := q.Get("dir")
 		name := q.Get("name")
+		rel := q.Get("rel")
 		if dir == "" || !strings.HasPrefix(dir, "/") {
 			writeErr(w, badRequest("目录必须是绝对路径"))
 			return
 		}
-		if name == "" || strings.Contains(name, "/") {
-			writeErr(w, badRequest("文件名不合法"))
-			return
+		// 文件夹上传：rel 是浏览器给的 webkitRelativePath（形如 主题/inc/a.php），
+		// 逐段校验后拼到 dir 下面，缺的父目录自动建。
+		target := ""
+		if rel != "" {
+			clean, err := sshc.SafeRelPath(rel)
+			if err != nil {
+				writeErr(w, badRequest(err.Error()))
+				return
+			}
+			base := strings.TrimRight(dir, "/")
+			target = base + "/" + clean
+		} else {
+			if name == "" || strings.Contains(name, "/") {
+				writeErr(w, badRequest("文件名不合法"))
+				return
+			}
+			target = strings.TrimSuffix(dir, "/") + "/" + name
 		}
 		buf, err := readRaw(r, 200*1024*1024)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		target := strings.TrimSuffix(dir, "/") + "/" + name
+		if rel != "" {
+			if i := strings.LastIndex(target, "/"); i > 0 {
+				if err := app.Pool.EnsureDir(toSSH(server), target[:i]); err != nil {
+					writeErr(w, err)
+					return
+				}
+			}
+		}
 		if err := app.Pool.UploadBuffer(toSSH(server), target, buf); err != nil {
 			writeErr(w, err)
 			return
@@ -1992,6 +2018,74 @@ func init() {
 			"target": target, "detail": detail, "result": "ok",
 		})
 		writeJSON(w, 200, map[string]any{"ok": true, "mode": mode})
+	})
+
+	route("POST", "/api/file/compress", func(app *App, w http.ResponseWriter, r *http.Request, p map[string]string) {
+		body, err := readJSON(r, 0)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		server, err := app.getServerOrThrow(str(body["server"]))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		format := strings.TrimSpace(str(body["format"]))
+		if format == "" {
+			format = "tar.gz"
+		}
+		raw, _ := body["paths"].([]any)
+		paths := make([]string, 0, len(raw))
+		for _, v := range raw {
+			paths = append(paths, str(v))
+		}
+		overwrite, _ := body["overwrite"].(bool)
+		res, err := app.Pool.Compress(toSSH(server), paths, str(body["dest"]), format, overwrite)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		_ = app.Store.AppendLog(map[string]any{
+			"type": "file.compress", "serverId": server.ID, "target": res.Path,
+			"result": "ok", "detail": fmt.Sprintf("%d 项 → %s", res.Items, ops.FormatSize(res.Size)),
+		})
+		writeJSON(w, 200, map[string]any{
+			"ok": true, "path": res.Path, "size": res.Size, "count": res.Items,
+		})
+	})
+
+	route("POST", "/api/file/extract", func(app *App, w http.ResponseWriter, r *http.Request, p map[string]string) {
+		body, err := readJSON(r, 0)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		server, err := app.getServerOrThrow(str(body["server"]))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		archive := str(body["path"])
+		dest := str(body["dest"])
+		if dest == "" {
+			if i := strings.LastIndex(archive, "/"); i > 0 {
+				dest = archive[:i]
+			} else {
+				dest = "/"
+			}
+		}
+		overwrite, _ := body["overwrite"].(bool)
+		res, err := app.Pool.Extract(toSSH(server), archive, dest, overwrite)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		_ = app.Store.AppendLog(map[string]any{
+			"type": "file.extract", "serverId": server.ID, "target": archive,
+			"result": "ok", "detail": fmt.Sprintf("%d 项 → %s", res.Items, res.Path),
+		})
+		writeJSON(w, 200, map[string]any{"ok": true, "path": res.Path, "count": res.Items})
 	})
 
 	// 批量文件操作：选中多行后改权限 / 删除 / 复制 / 移动

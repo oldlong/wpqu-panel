@@ -4,6 +4,23 @@
 
 Notable changes, newest first. Versions are the value returned by `/api/ping`.
 
+## 1.10.2
+
+**File manager: compress, extract, upload a folder**
+
+- **Compress** selected files or folders into `tar.gz` (default), `zip` or `tar`. It runs on the server, so a
+  site directory does not have to be downloaded first
+- **Extract** `zip` / `tar` / `tar.gz` / `tgz` / `tar.bz2` / `tar.xz` / single-file `gz` and `xz`. Defaults to
+  a folder with the same name and does not overwrite existing files; both can be changed in the dialog
+- **Entry check before extracting**: the archive is listed first and rejected outright if any entry is an
+  absolute path or contains `../`, so nothing can be written outside the target directory
+- **Upload a folder** keeps the directory structure and creates missing folders. The dialog shows "file N of M"
+  plus overall progress, and stays open with a per-file failure list when something goes wrong
+- A failed compression no longer leaves an empty archive behind; invalid input (path, format, existing file)
+  now returns 400 instead of 500
+- The row action for an archive is "Extract" instead of "Edit"; both operations land in the activity log
+  (`file.compress` / `file.extract`)
+
 ## 1.10.1
 
 **Emergency fixes: refresh package indexes before upgrading**

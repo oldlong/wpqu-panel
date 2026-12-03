@@ -1305,6 +1305,12 @@ view().addEventListener('click', async (e) => {
       return mkdirFlow();
     case 'upload':
       return uploadFlow();
+    case 'upload-dir':
+      return uploadFolderFlow();
+    case 'sel-compress':
+      return compressFlow();
+    case 'extract':
+      return extractFlow(p);
     case 'rename':
       return renameFlow(p);
     case 'delete':
@@ -2107,13 +2113,15 @@ async function renderFiles() {
         <div style="display:flex;gap:6px">
           ${data.parent ? `<button class="btn btn-sm" data-act="up" data-path="${esc(data.parent)}">上级</button>` : ''}
           <button class="btn btn-sm" data-act="mkdir">新建文件夹</button>
-          <button class="btn btn-sm" data-act="upload">上传</button>
+          <button class="btn btn-sm" data-act="upload">上传文件</button>
+          <button class="btn btn-sm" data-act="upload-dir">上传文件夹</button>
           <button class="btn btn-sm" data-act="reload-files">刷新</button>
         </div>
       </div>
       <div class="selbar" id="selbar" hidden>
         <div class="selbar-info">已选 <b id="sel-count">0</b> 项</div>
         <div class="selbar-acts">
+          <button class="btn btn-sm" data-act="sel-compress">压缩</button>
           <button class="btn btn-sm" data-act="sel-perm">改权限</button>
           <button class="btn btn-sm" data-act="sel-copy">复制到…</button>
           <button class="btn btn-sm" data-act="sel-move">移动到…</button>
@@ -2141,7 +2149,9 @@ async function renderFiles() {
                   ${
                     f.type === 'dir'
                       ? `<button class="btn btn-xs btn-ghost" data-act="enter" data-path="${esc(fullPath(data.path, f.name))}">打开</button>`
-                      : `<button class="btn btn-xs btn-ghost" data-act="edit" data-path="${esc(fullPath(data.path, f.name))}">编辑</button>
+                      : `${isArchiveName(f.name)
+                          ? `<button class="btn btn-xs btn-ghost" data-act="extract" data-path="${esc(fullPath(data.path, f.name))}">解压</button>`
+                          : `<button class="btn btn-xs btn-ghost" data-act="edit" data-path="${esc(fullPath(data.path, f.name))}">编辑</button>`}
                          <button class="btn btn-xs btn-ghost" data-act="download" data-path="${esc(fullPath(data.path, f.name))}">下载</button>`
                   }
                   <button class="btn btn-xs btn-ghost" data-act="rename" data-path="${esc(fullPath(data.path, f.name))}">重命名</button>
@@ -2385,6 +2395,219 @@ function mkdirFlow() {
   });
 }
 
+/* ---------------------------------------------------------------- 压缩 / 解压 */
+
+const ARCHIVE_RE = /\.(zip|tar\.gz|tgz|tar\.bz2|tbz2?|tar\.xz|txz|tar|gz|xz)$/i;
+
+function isArchiveName(name) {
+  return ARCHIVE_RE.test(name || '');
+}
+
+// 压缩包格式（给界面显示用，和远端 ArchiveKind 的取值保持一致）
+function archiveKindLabel(name) {
+  const m = ARCHIVE_RE.exec(name || '');
+  if (!m) return '';
+  const k = m[1].toLowerCase();
+  return { tgz: 'tar.gz', tbz: 'tar.bz2', tbz2: 'tar.bz2', txz: 'tar.xz' }[k] || k;
+}
+
+function stripArchiveExt(name) {
+  return (name || '').replace(ARCHIVE_RE, '');
+}
+
+function baseNameOf(p) {
+  const t = (p || '').replace(/\/+$/, '');
+  const i = t.lastIndexOf('/');
+  return i >= 0 ? t.slice(i + 1) : t;
+}
+
+function dirNameOf(p) {
+  const t = (p || '').replace(/\/+$/, '');
+  const i = t.lastIndexOf('/');
+  return i <= 0 ? '/' : t.slice(0, i);
+}
+
+function pathStamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+const COMPRESS_FORMATS = [
+  { key: 'tar.gz', ext: '.tar.gz', label: 'tar.gz — 体积最小，Linux 上最常用' },
+  { key: 'zip', ext: '.zip', label: 'zip — Windows 双击就能打开' },
+  { key: 'tar', ext: '.tar', label: 'tar — 只打包不压缩，速度快' },
+];
+
+function compressFlow() {
+  const paths = selectedPaths();
+  if (!paths.length) return toast('先勾选文件或目录', 'err');
+  const dir = state.filePath || '/';
+  const one = paths.length === 1;
+  const stem = one ? baseNameOf(paths[0]) : `${baseNameOf(dir) || 'archive'}-${pathStamp()}`;
+
+  openModal({
+    title: '压缩',
+    subtitle: one ? paths[0] : `${paths.length} 项`,
+    body: `
+      <div class="field">
+        <label>格式</label>
+        <select id="cz-fmt">
+          ${COMPRESS_FORMATS.map((f) => `<option value="${f.key}">${esc(f.label)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>归档文件</label>
+        <input type="text" id="cz-name" spellcheck="false" autocomplete="off">
+        <div class="note">相对路径存到当前目录，也可以直接写绝对路径（如 /var/www/backup/site.tar.gz）。</div>
+      </div>
+      <label class="check"><input type="checkbox" id="cz-ow"> 已存在同名文件时覆盖</label>
+      <div class="field" style="margin-top:16px">
+        <label>将压缩以下 ${paths.length} 项</label>
+        <div class="mono t-list">${paths.slice(0, 10).map(esc).join('<br>')}${
+          paths.length > 10 ? `<br>… 还有 ${paths.length - 10} 项` : ''
+        }</div>
+      </div>`,
+    footer: `<button class="btn" data-close>取消</button>
+             <button class="btn btn-primary" id="cz-go">开始压缩</button>`,
+  });
+
+  const nameInput = $('#cz-name');
+  const fmtSel = $('#cz-fmt');
+  nameInput.value = stem + COMPRESS_FORMATS[0].ext;
+  nameInput.focus();
+  nameInput.select();
+
+  // 换格式时把结尾扩展名一起换掉，已经手改过的名字主体保留
+  fmtSel.addEventListener('change', () => {
+    const ext = COMPRESS_FORMATS.find((f) => f.key === fmtSel.value).ext;
+    const v = nameInput.value.trim();
+    const hit = COMPRESS_FORMATS.map((f) => f.ext).find((e) => v.toLowerCase().endsWith(e));
+    nameInput.value = (hit ? v.slice(0, -hit.length) : v) + ext;
+  });
+
+  $('#modal').querySelector('[data-close]').addEventListener('click', closeModal);
+  $('#cz-go').addEventListener('click', async () => {
+    const raw = nameInput.value.trim();
+    if (!raw) return toast('先给归档文件起个名字', 'err');
+    if (raw.includes('..')) return toast('名字里不能有 ..', 'err');
+    const dest = raw.startsWith('/') ? raw : fullPath(dir, raw);
+    if (dest.endsWith('/')) return toast('归档文件要写成文件名，不能以 / 结尾', 'err');
+
+    const btn = $('#cz-go');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> 压缩中';
+    try {
+      const r = await api('/api/file/compress', {
+        method: 'POST',
+        body: JSON.stringify({
+          server: state.currentId,
+          paths,
+          dest,
+          format: fmtSel.value,
+          overwrite: $('#cz-ow').checked,
+        }),
+      });
+      closeModal();
+      toast(`已生成 ${baseNameOf(r.path)}（${fmtBytes(r.size)}）`, 'ok');
+      state.sel.clear();
+      renderFiles();
+    } catch (err) {
+      toast(err.message, 'err');
+      btn.disabled = false;
+      btn.textContent = '开始压缩';
+    }
+  });
+}
+
+function extractFlow(path) {
+  const name = baseNameOf(path);
+  const kind = archiveKindLabel(name);
+  if (!kind) return toast('不支持的压缩包格式', 'err');
+  const stem = stripArchiveExt(name) || 'extracted';
+  const parent = dirNameOf(path);
+
+  openModal({
+    title: '解压',
+    subtitle: `${name} · ${kind}`,
+    body: `
+      <div class="field">
+        <label>解压到</label>
+        <input type="text" id="ex-dest" spellcheck="false" autocomplete="off">
+        <div class="note">目录不存在会自动创建。填 / 就是解到根目录（不建议）。</div>
+      </div>
+      <label class="check"><input type="checkbox" id="ex-sub" checked> 解到同名文件夹（推荐，避免文件散落在当前目录）</label>
+      <label class="check"><input type="checkbox" id="ex-ow"> 覆盖已存在的同名文件</label>
+      <div class="note" style="margin-top:12px">解压前会先检查包内条目，含有绝对路径或 ../ 的包会被拒绝，防止写到目标目录之外。</div>`,
+    footer: `<button class="btn" data-close>取消</button>
+             <button class="btn btn-primary" id="ex-go">开始解压</button>`,
+  });
+
+  const destInput = $('#ex-dest');
+  const sub = $('#ex-sub');
+  const syncDest = () => {
+    destInput.value = sub.checked ? fullPath(parent, stem) : parent;
+  };
+  syncDest();
+  sub.addEventListener('change', syncDest);
+  $('#modal').querySelector('[data-close]').addEventListener('click', closeModal);
+
+  $('#ex-go').addEventListener('click', async () => {
+    const dest = destInput.value.trim();
+    if (!dest.startsWith('/')) return toast('目标目录必须是绝对路径', 'err');
+    if (dest.includes('..')) return toast('路径里不能有 ..', 'err');
+    const btn = $('#ex-go');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> 解压中';
+    try {
+      const r = await api('/api/file/extract', {
+        method: 'POST',
+        body: JSON.stringify({
+          server: state.currentId,
+          path,
+          dest,
+          overwrite: $('#ex-ow').checked,
+        }),
+      });
+      closeModal();
+      toast(`已解压 ${r.count} 项到 ${r.path}`, 'ok');
+      renderFiles();
+    } catch (err) {
+      toast(err.message, 'err');
+      btn.disabled = false;
+      btn.textContent = '开始解压';
+    }
+  });
+}
+
+/* ---------------------------------------------------------------- 上传 */
+
+// 单个文件上传：dir 目标目录，rel 有值时按相对路径落盘（文件夹上传）
+function uploadBlob(dir, rel, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const qs = rel
+      ? `server=${state.currentId}&dir=${encodeURIComponent(dir)}&rel=${encodeURIComponent(rel)}`
+      : `server=${state.currentId}&dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}`;
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/file/upload?${qs}`);
+    xhr.setRequestHeader('x-panel', '1');
+    if (onProgress) xhr.upload.onprogress = (ev) => onProgress(ev.loaded, ev.total);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let msg = `上传失败（${xhr.status}）`;
+      try {
+        const d = JSON.parse(xhr.responseText || '{}');
+        if (d.error) msg = d.error;
+      } catch {
+        /* 非 JSON 错误体，用状态码 */
+      }
+      reject(new Error(msg));
+    };
+    xhr.onerror = () => reject(new Error('上传失败，网络异常'));
+    xhr.send(file);
+  });
+}
+
 function uploadFlow() {
   const input = document.createElement('input');
   input.type = 'file';
@@ -2392,28 +2615,101 @@ function uploadFlow() {
   input.addEventListener('change', async () => {
     const files = [...input.files];
     if (!files.length) return;
+    const dir = state.filePath || '/';
     for (const file of files) {
       try {
-        await new Promise((resolve, reject) => {
-          const xhr = new XMLHttpRequest();
-          xhr.open(
-            'POST',
-            `/api/file/upload?server=${state.currentId}&dir=${encodeURIComponent(state.filePath)}&name=${encodeURIComponent(file.name)}`,
-          );
-          xhr.setRequestHeader('x-panel', '1');
-          xhr.onload = () =>
-            xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`上传失败（${xhr.status}）`));
-          xhr.onerror = () => reject(new Error('上传失败，网络异常'));
-          xhr.send(file);
-        });
+        await uploadBlob(dir, '', file);
         toast(`${file.name} 已上传`, 'ok');
       } catch (err) {
-        toast(err.message, 'err');
+        toast(`${file.name}：${err.message}`, 'err');
       }
     }
     renderFiles();
   });
   input.click();
+}
+
+function uploadFolderFlow() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.webkitdirectory = true;
+  input.multiple = true;
+  input.addEventListener('change', () => {
+    const files = [...input.files];
+    if (!files.length) return toast('这个文件夹里没有文件', 'err');
+    startFolderUpload(files);
+  });
+  input.click();
+}
+
+function startFolderUpload(files) {
+  const dir = state.filePath || '/';
+  const total = files.reduce((n, f) => n + (f.size || 0), 0);
+  const root = (files[0].webkitRelativePath || '').split('/')[0] || '文件夹';
+
+  openModal({
+    title: '上传文件夹',
+    subtitle: `${root} · ${files.length} 个文件 · ${fmtBytes(total)}`,
+    body: `
+      <div class="bar" style="margin-bottom:10px"><i id="up-bar" style="width:0%"></i></div>
+      <div class="note" id="up-stage">准备上传…</div>
+      <div class="mono t-list" id="up-now" style="max-height:100px;margin-top:8px;word-break:break-all"></div>
+      <div class="note" style="margin-top:14px">会保持原来的目录结构，缺的文件夹自动创建。空文件夹不会上传（浏览器不会把空目录交给网页）。</div>
+      <div id="up-fail" style="margin-top:10px"></div>`,
+    footer: `<button class="btn" data-close id="up-close">关闭</button>`,
+  });
+
+  let aborted = false;
+  $('#modal').querySelector('[data-close]').addEventListener('click', () => {
+    aborted = true;
+    closeModal();
+  });
+
+  (async () => {
+    let sent = 0;
+    let ok = 0;
+    const failed = [];
+    for (let i = 0; i < files.length; i++) {
+      if (aborted) break;
+      const f = files[i];
+      const rel = f.webkitRelativePath || f.name;
+      const stage = $('#up-stage');
+      const now = $('#up-now');
+      if (stage) stage.textContent = `正在上传 ${i + 1}/${files.length}（成功 ${ok}，失败 ${failed.length}）`;
+      if (now) now.textContent = rel;
+      try {
+        await uploadBlob(dir, rel, f, (loaded) => {
+          const bar = $('#up-bar');
+          if (!bar || !total) return;
+          const pct = Math.min(100, Math.round(((sent + loaded) / total) * 100));
+          bar.style.width = `${pct}%`;
+        });
+        ok++;
+      } catch (err) {
+        failed.push(`${rel}：${err.message}`);
+      }
+      sent += f.size || 0;
+    }
+    if (aborted) return;
+    const bar = $('#up-bar');
+    if (bar) bar.style.width = '100%';
+    const stage = $('#up-stage');
+    if (stage) stage.textContent = `完成：成功 ${ok} 个，失败 ${failed.length} 个`;
+    if (failed.length) {
+      const box = $('#up-fail');
+      if (box) {
+        box.innerHTML = `<div class="sql-error" style="max-height:140px;overflow:auto">${failed
+          .slice(0, 20)
+          .map(esc)
+          .join('<br>')}${failed.length > 20 ? `<br>… 还有 ${failed.length - 20} 项` : ''}</div>`;
+      }
+      toast(`上传完成，${failed.length} 个文件失败`, 'err');
+    } else {
+      closeModal();
+      toast(`已上传 ${ok} 个文件到 ${dir}`, 'ok');
+    }
+    renderFiles();
+  })();
 }
 
 function renameFlow(path) {

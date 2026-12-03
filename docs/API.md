@@ -21,7 +21,7 @@ Example:
 
 ```bash
 curl -s http://127.0.0.1:7788/api/ping
-# {"impl":"go","ok":true,"time":"2026-11-16T22:41:07+08:00","version":"1.10.1"}
+# {"impl":"go","ok":true,"time":"2026-11-16T22:41:07+08:00","version":"1.10.2"}
 
 curl -s http://127.0.0.1:7788/api/servers -H 'x-panel: 1'
 ```
@@ -121,6 +121,17 @@ sent over SFTP.
 | POST | `/api/file/delete` | `server, path` | delete file or directory |
 | POST | `/api/file/chmod` | `server, path, mode ("755"), recursive` | mode bits only |
 | POST | `/api/file/batch` | `server, action ("chmod"\|"delete"\|"copy"\|"move"), paths[], mode, recursive, dest` | batch operations |
+| POST | `/api/file/compress` | `server, paths[], dest, format ("tar.gz"\|"zip"\|"tar"\|"tar.bz2"\|"tar.xz"), overwrite` | pack on the server; returns `path/size/count` |
+| POST | `/api/file/extract` | `server, path, dest, overwrite` | unpack into `dest` (created if missing); returns `path/count` |
+
+Passing `rel` (e.g. `theme/inc/a.php`) instead of `name` to `/api/file/upload` writes by relative path and
+creates missing parent folders — that is what folder upload uses. Absolute paths, `..` and backslashes in
+`rel` are rejected with 400.
+
+`/api/file/compress` rejects an existing `dest` unless `overwrite=true`, and refuses a `dest` inside the
+folder being packed (tar would read the archive it is writing). `/api/file/extract` lists entries first and
+rejects the whole archive if any entry is absolute or contains `../`; with `overwrite=false` zip uses `-n`,
+tar uses `--skip-old-files`, and single-file `gz`/`xz` fail if the target exists.
 
 ## Database
 

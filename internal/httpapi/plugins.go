@@ -187,7 +187,7 @@ func init() {
 			writeErr(w, badRequest("这个插件要装到服务器上，请先选中一台服务器"))
 			return
 		}
-		if mf.Requires.License {
+		if mf.NeedsLicense(time.Now()) {
 			if _, err := app.Plugins.License(mf.ID); err != nil {
 				writeErr(w, badRequest("需要有效授权码："+err.Error()))
 				return
@@ -239,8 +239,8 @@ func handleInstall(app *App, w http.ResponseWriter, r *http.Request, sid, pid st
 		writeErr(w, badRequest(fmt.Sprintf("该插件需要面板 v%s 及以上，当前 v%s", mf.Requires.MinPanel, app.Version)))
 		return
 	}
-	// 收费插件：本地必须有有效授权码
-	if mf.Requires.License {
+	// 收费插件：本地必须有有效授权码（限时免费期内放行）
+	if mf.NeedsLicense(time.Now()) {
 		if _, err := app.Plugins.License(mf.ID); err != nil {
 			writeErr(w, badRequest("需要有效授权码："+err.Error()))
 			return

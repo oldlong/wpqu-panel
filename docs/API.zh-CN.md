@@ -202,6 +202,7 @@ curl -s http://127.0.0.1:7788/api/servers -H 'x-panel: 1'
 清单来自 `panel.wpqu.com` 并在本地验签，验不过 `/api/plugins` 返回 `catalog: []` 加 `error`。
 本机导入的私有包（`data/plugin-pkgs/`）会合并进同一份 `catalog` 并带 `local: true`；同 id 时私有包优先。
 `localCount` 是私有包数量。市场连不上但本机有私有包时，`catalog` 仍然返回这些条目，`error` 说明连不上的原因。
+收费插件条目带 `tier: paid` 与 `priceCny`；带 `freeUntil`（`YYYY-MM-DD`）的表示限时免费，截止日之前安装不校验授权码。
 
 | 方法 | 路径 | 参数 | 说明 |
 |---|---|---|---|

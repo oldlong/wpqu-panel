@@ -1457,6 +1457,8 @@ select.php-pick:focus { border-color: var(--accent); }
 .pbadge { font-size: 10.5px; padding: 1px 7px; border-radius: 5px; white-space: nowrap; }
 .pbadge.free { background: var(--ok-soft); color: var(--ok); }
 .pbadge.paid { background: var(--warn-soft); color: var(--warn); }
+.pbadge.promo { background: var(--ok-soft); color: var(--ok); }
+.pbadge.was { background: transparent; color: var(--text-3); text-decoration: line-through; padding: 1px 0; }
 .pbadge.local { background: var(--accent-soft); color: var(--accent); }
 .pstate { font-size: 11px; color: var(--text-3); flex: 1; text-align: right; }
 

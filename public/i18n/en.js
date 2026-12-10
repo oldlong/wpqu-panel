@@ -828,6 +828,7 @@ export default {
   '不限': 'Any',
   '免费': 'Free',
   '收费': 'Paid',
+  '限时免费': 'Free for a limited time',
   '详情': 'Details',
   '已下载': 'Downloaded',
   '已安装': 'Installed',

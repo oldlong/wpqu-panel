@@ -212,6 +212,8 @@ verification fails `/api/plugins` returns `catalog: []` plus a non-empty `error`
 imported on this machine (`data/plugin-pkgs/`) are merged into the same `catalog` with `local: true`, and win
 over a market entry with the same id; `localCount` counts them. When the market is unreachable the catalogue
 still returns those locals and `error` explains why.
+Paid entries carry `tier: paid` and `priceCny`; a `freeUntil` date (`YYYY-MM-DD`) means the plugin is free until
+then, and installs are accepted without a licence key before that date.
 
 | Method | Path | Body / query | Notes |
 |---|---|---|---|

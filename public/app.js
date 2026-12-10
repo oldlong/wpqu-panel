@@ -5240,15 +5240,28 @@ function filteredPlugins() {
   });
 }
 
+// 收费插件可以带限时免费：freeUntil 是截止日（YYYY-MM-DD），当天 00:00 起开始收费。
+// 用本地日期比较，跨时区不会差一天。
+function promoActive(mf) {
+  if (!mf || !mf.freeUntil) return false;
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return today < mf.freeUntil;
+}
+
 function pluginCard(mf) {
   const inst = state.plugins.installed[mf.id];
   const sv = pluginStatus(mf.id);
   const paid = mf.tier === 'paid';
+  const promo = paid && promoActive(mf);
   const badge = mf.local
     ? `<span class="pbadge local">私有包</span>`
-    : paid
-      ? `<span class="pbadge paid">收费 · ¥${mf.priceCny || 0}</span>`
-      : `<span class="pbadge free">免费</span>`;
+    : promo
+      ? `<span class="pbadge promo">限时免费</span><span class="pbadge was">¥${mf.priceCny || 0}</span>`
+      : paid
+        ? `<span class="pbadge paid">收费 · ¥${mf.priceCny || 0}</span>`
+        : `<span class="pbadge free">免费</span>`;
   let stateText = '';
   if (sv.installed) stateText = `已安装${sv.version ? ' ' + sv.version : ''}`;
   else if (inst) stateText = '已下载';
@@ -5378,6 +5391,7 @@ function pluginDetail(id) {
   const mf = pluginById(id);
   if (!mf) return;
   const paid = mf.tier === 'paid';
+  const promo = paid && promoActive(mf);
   const lic = state.plugins.licenses[id];
   const sv = pluginStatus(id);
   const inst = state.plugins.installed[id];
@@ -5393,7 +5407,7 @@ function pluginDetail(id) {
       : `<button class="btn btn-primary" id="p-add-panel">安装到面板</button>`;
   } else if (!state.currentId) {
     btn = `<button class="btn btn-primary" disabled>先选择服务器</button>`;
-  } else if (paid && !lic) {
+  } else if (paid && !lic && !promo) {
     btn = `<button class="btn btn-primary" disabled>需要授权码</button>`;
   } else if (sv.installed) {
     btn = `<button class="btn btn-danger" id="p-uninstall">卸载</button>
@@ -5411,7 +5425,7 @@ function pluginDetail(id) {
       ${highlights.length ? `<ul class="phl">${highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
       <div class="pkv">
         <div><span>分类</span><b>${esc(catLabel(mf.category))}</b></div>
-        <div><span>价格</span><b>${mf.local ? '私有' : paid ? '¥' + (mf.priceCny || 0) : '免费'}</b></div>
+        <div><span>价格</span><b>${mf.local ? '私有' : paid ? (promo ? `¥${mf.priceCny || 0} · 限时免费` : '¥' + (mf.priceCny || 0)) : '免费'}</b></div>
         <div><span>来源</span><b>${mf.local ? '本机导入' : '插件市场'}</b></div>
         <div><span>支持系统</span><b>${esc(osList.length ? osList.join(' / ') : '不限')}</b></div>
         <div><span>本地状态</span><b>${inst ? '已下载 v' + esc(inst.version) : '未下载'}</b></div>
@@ -5425,7 +5439,7 @@ function pluginDetail(id) {
           </label>`
         )
         .join('')}</div>` : ''}
-      ${paid ? `<div class="pblock"><h4>授权码</h4>
+      ${paid && !promo ? `<div class="pblock"><h4>授权码</h4>
         ${lic
           ? `<div class="plic ok">已授权${lic.name ? ' · ' + esc(lic.name) : ''} · 有效期至 ${esc(lic.expire)}</div>
              <button class="btn btn-xs btn-ghost" id="p-clear-lic">清除授权码</button>`
@@ -5433,6 +5447,7 @@ function pluginDetail(id) {
              <div class="row"><input class="input" id="p-lic-input" placeholder="WPQU1.xxxxx.yyyyy">
              <button class="btn btn-sm" id="p-lic-save">保存授权码</button></div>`}
       </div>` : ''}
+      ${promo ? `<div class="notice">限时免费至 ${esc(mf.freeUntil)}，此期间安装不需要授权码。</div>` : ''}
       <div class="notice warn">安装脚本会在目标服务器上以 root 执行。只安装你信任的插件。</div>
     </div>`,
     footer: `<button class="btn" id="p-close">关闭</button>${mf.local ? `<button class="btn btn-danger" id="p-remove-pkg">删除私有包</button>` : ''}${btn}`,

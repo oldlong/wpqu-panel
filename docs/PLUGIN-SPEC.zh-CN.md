@@ -95,8 +95,9 @@ tools/new-plugin.sh hello-ui "演示面板" "Hello panel" panel # 面板侧插�
 | `description` | 建议 | 详情页正文，讲清楚装了什么、有什么副作用 |
 | `version` | ✅ | `1.0.0` 形式；脚本或界面改动后必须 +1 |
 | `category` | ✅ | `runtime` / `ai` / `dev` / `ops` / `panel`，其它值会显示原文且筛不到 |
-| `tier` | ✅ | `free` 或 `paid`；`paid` 还要 `priceCny` 和 `requires.license` |
-| `priceCny` | 收费必填 | 整数，单位元 |
+| `tier` | ✅ | `free` 或 `paid`；`paid` 还要 `priceCny`。要强制授权码再加 `requires.license: true` |
+| `priceCny` | 收费必填 | 整数，单位元；限时免费期间也写原价（界面会划线展示） |
+| `freeUntil` | 可选 | `YYYY-MM-DD`（如 `2028-01-01`）。收费插件在这一天 00:00 之前算限时免费：市场与面板标「限时免费」，安装**不校验授权码**；到期自动转回收费，无需改包 |
 | `author` | ✅ | 显示在详情页 |
 | `homepage` | 可选 | 上游官网，详情页给个链接 |
 | `icon` | ✅ | emoji，或 1–2 个字母（如 `GO`、`PM`）；市场卡片会用它当图标 |
@@ -105,7 +106,7 @@ tools/new-plugin.sh hello-ui "演示面板" "Hello panel" panel # 面板侧插�
 | `requires.os` | 建议 | `["linux"]`；安装时会真的比对服务器 `uname -s`（小写） |
 | `requires.minPanel` | 建议 | 低于此版本的面板拒绝安装，并提示升级 |
 | `requires.arch` / `requires.distro` | 可选 | 目前**只在市场展示**，安装时不会拦（要拦就在脚本里自己判断） |
-| `requires.license` | 收费必填 | `true` 时安装前要求本机有有效授权码 |
+| `requires.license` | 可选 | `true` 时安装前必须要有有效授权码，**不受 `freeUntil` 影响**（给「一直收费」的插件用） |
 | `requires.product` | 可选 | 授权绑定产品 id，默认同 `id` |
 | `install` | 服务器侧必填 | 见第 3 节 |
 | `ui` | 面板侧必填 | 见第 6 节 |

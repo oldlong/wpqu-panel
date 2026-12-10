@@ -26,23 +26,26 @@ import (
 // Manifest 描述一个插件。同一份结构既用于「服务器部署配方」（Install）
 // 也用于「面板功能模块」（UI），前者必须有 Install，后者必须有 UI。
 type Manifest struct {
-	ID          string              `json:"id"`
-	Name        map[string]string   `json:"name"`
-	Summary     map[string]string   `json:"summary"`
-	Description map[string]string   `json:"description"`
-	Version     string              `json:"version"`
-	Category    string              `json:"category"` // runtime | ai | dev | ops | panel
-	Tier        string              `json:"tier"`     // free | paid
-	PriceCNY    int                 `json:"priceCny"`
-	Author      string              `json:"author"`
-	Homepage    string              `json:"homepage"`
-	Icon        string              `json:"icon"`   // emoji 或单字母
-	Accent      string              `json:"accent"` // 卡片主色
-	Highlights  map[string][]string `json:"highlights"`
-	Requires    Requirements        `json:"requires"`
-	Install     *InstallSpec        `json:"install"`
-	UI          *UISpec             `json:"ui"`
-	Package     Package             `json:"package"`
+	ID          string            `json:"id"`
+	Name        map[string]string `json:"name"`
+	Summary     map[string]string `json:"summary"`
+	Description map[string]string `json:"description"`
+	Version     string            `json:"version"`
+	Category    string            `json:"category"` // runtime | ai | dev | ops | panel
+	Tier        string            `json:"tier"`     // free | paid
+	PriceCNY    int               `json:"priceCny"`
+	// FreeUntil 是「收费插件限时免费」的截止日（YYYY-MM-DD）。这一天 00:00 起按收费处理，
+	// 之前不校验授权码。空表示没有免费期。
+	FreeUntil  string              `json:"freeUntil,omitempty"`
+	Author     string              `json:"author"`
+	Homepage   string              `json:"homepage"`
+	Icon       string              `json:"icon"`   // emoji 或单字母
+	Accent     string              `json:"accent"` // 卡片主色
+	Highlights map[string][]string `json:"highlights"`
+	Requires   Requirements        `json:"requires"`
+	Install    *InstallSpec        `json:"install"`
+	UI         *UISpec             `json:"ui"`
+	Package    Package             `json:"package"`
 	// Local 为真表示这是本机导入的私有包，不在公开市场上
 	Local bool `json:"local,omitempty"`
 }
@@ -138,6 +141,28 @@ var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
 
 // ValidID 防路径穿越：插件 id 会直接当目录名用。
 func ValidID(id string) bool { return idRe.MatchString(id) }
+
+// PromoActive 判断限时免费是否仍有效：freeUntil 当天 00:00 起结束。
+// 只有收费插件才有限免，日期写得认不出来就当没写（宁可收费，也不白送）。
+func (m *Manifest) PromoActive(now time.Time) bool {
+	if m.Tier != "paid" || m.FreeUntil == "" {
+		return false
+	}
+	end, err := time.ParseInLocation("2006-01-02", m.FreeUntil, time.Local)
+	if err != nil {
+		return false
+	}
+	return now.Before(end)
+}
+
+// NeedsLicense 判断安装时是否必须带授权码：显式声明 requires.license 的一律要，
+// 收费插件在免费期结束后也要。免费期内放行，免得限免变成「装不上」。
+func (m *Manifest) NeedsLicense(now time.Time) bool {
+	if m.Requires.License {
+		return true
+	}
+	return m.Tier == "paid" && !m.PromoActive(now)
+}
 
 func (m *Manager) localPath(id string) string { return filepath.Join(m.Dir, id) }
 

@@ -4,6 +4,20 @@
 
 Notable changes, newest first. Versions are the value returned by `/api/ping`.
 
+## 1.10.4
+
+**Plugins: paid with a launch offer**
+
+- New manifest field `freeUntil` (`YYYY-MM-DD`): a paid plugin is free until that date, badged **Free for a
+  limited time** with the price struck through, and installs need no licence key. At midnight it flips back
+  to paid without repackaging
+- Licence checks for paid plugins now also run on the server (previously UI only): a `tier: paid` plugin
+  outside its free window is rejected even when the install API is called directly
+- The market page and the panel now render the same three states (free for a limited time / paid / free);
+  also fixed the market page falling back to English after the panel was switched to Chinese
+- RustDesk relay server is now ¥19, free until 2028-01-01 (plugin 1.0.1); instances already installed on
+  servers are unaffected
+
 ## 1.10.3
 
 **Plugins: import a private package from disk**

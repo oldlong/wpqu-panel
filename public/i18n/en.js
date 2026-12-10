@@ -877,6 +877,8 @@ export default {
   '已安装到面板，页签栏已更新': 'Installed. The tab bar has been updated.',
   '已安装的插件仍可正常卸载；联网后点「刷新市场」重试。':
     'Installed plugins can still be uninstalled. Retry with Refresh once you are online.',
+  '已安装的插件仍可正常卸载，本机导入的私有包仍然可用；联网后点「刷新市场」重试。':
+    'Installed plugins can still be uninstalled and locally imported packages still work. Retry with Refresh once you are online.',
   '还没选择服务器。可以先浏览插件，安装需要先在左侧添加并选中一台服务器。':
     'No server selected yet. You can browse, but installing needs a server picked in the sidebar.',
   '没有匹配的插件': 'No matching plugins',

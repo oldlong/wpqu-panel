@@ -5304,7 +5304,7 @@ function renderPlugins() {
         <button class="chip ${st.tier === 'paid' ? 'is-on' : ''}" data-tier="paid">收费</button>
       </div>
     </div>
-    ${st.error ? `<div class="notice warn">连不上插件市场：${esc(st.error)}<br><span class="hint">已安装的插件仍可正常卸载；联网后点「刷新市场」重试。</span></div>` : ''}
+    ${st.error ? `<div class="notice warn">连不上插件市场：${esc(st.error)}<br><span class="hint">已安装的插件仍可正常卸载，本机导入的私有包仍然可用；联网后点「刷新市场」重试。</span></div>` : ''}
     ${noServer ? `<div class="notice">还没选择服务器。可以先浏览插件，安装需要先在左侧添加并选中一台服务器。</div>` : ''}
     <div class="pgrid">
       ${list.length ? list.map(pluginCard).join('') : `<div class="empty" style="grid-column:1/-1"><strong>没有匹配的插件</strong>换个关键词或分类试试；也可以点右上角「导入插件包」装上自己打的私有包</div>`}

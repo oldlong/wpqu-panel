@@ -4,6 +4,24 @@
 
 Notable changes, newest first. Versions are the value returned by `/api/ping`.
 
+## 1.10.3
+
+**Plugins: import a private package from disk**
+
+- The Plugins page has an **Import package** button: pick a `.zip` or drop it onto the page. Nothing is
+  uploaded to the market
+- The panel validates the layout only (`plugin.json` at the root, referenced install scripts and UI entry
+  present and non-empty); release signatures are not required. Packages live under `data/plugin-pkgs/` and
+  install/uninstall exactly like market plugins
+- A private package with the same id wins over the market entry and is badged **Private package**; delete it
+  and the market version comes back. Re-importing a higher version updates in place, and a plugin already
+  loaded into the panel is refreshed immediately
+- New packer command `wpqupack pack -src <dir> -out <zip>`: unsigned, writes nothing under `site/`, handy for
+  handing a plugin to one customer
+- Limits: 32 MB per package, 800 entries, 64 MB unpacked. Packages containing absolute paths or `..` are
+  rejected as a whole
+- Import and delete go into the activity log; private packages stay visible when the market is unreachable
+
 ## 1.10.2
 
 **File manager: compress, extract, upload a folder**

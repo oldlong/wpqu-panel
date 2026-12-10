@@ -200,6 +200,8 @@ curl -s http://127.0.0.1:7788/api/servers -H 'x-panel: 1'
 
 插件分两种形态：带 `install` 的会往服务器装东西，带 `ui` 的只给面板加一个页签（有些两者都有）。
 清单来自 `panel.wpqu.com` 并在本地验签，验不过 `/api/plugins` 返回 `catalog: []` 加 `error`。
+本机导入的私有包（`data/plugin-pkgs/`）会合并进同一份 `catalog` 并带 `local: true`；同 id 时私有包优先。
+`localCount` 是私有包数量。市场连不上但本机有私有包时，`catalog` 仍然返回这些条目，`error` 说明连不上的原因。
 
 | 方法 | 路径 | 参数 | 说明 |
 |---|---|---|---|
@@ -208,6 +210,8 @@ curl -s http://127.0.0.1:7788/api/servers -H 'x-panel: 1'
 | POST | `/api/plugins/:id/license` | `key` | 本地验签后落盘，返回 `{ok, product, name, expire, seats}` |
 | DELETE | `/api/plugins/:id/license` | — | `{ok}`，删除本机的授权码 |
 | DELETE | `/api/plugins/:id` | — | `{ok}`，移除面板侧插件（含已解压的包），不动服务器 |
+| POST | `/api/plugins/upload` | 请求体=zip 原文件 | 导入私有插件包，返回 `{ok, plugin:{id,name,version,sha256,size,uploadedAt,refreshed}}`；只校验结构，不验发布签名 |
+| DELETE | `/api/plugins/local/:id` | — | `{ok}`，删除本机的私有包（含已解压的那份） |
 | POST | `/api/plugins/:id/install` | — | 装 `ui` 插件到面板本地 |
 | POST | `/api/servers/:id/plugins/:pid/install` | `params`（对象，键见插件 `install.params`） | 流式；在服务器上跑安装脚本 |
 | POST | `/api/servers/:id/plugins/:pid/uninstall` | — | 流式；跑卸载脚本 |
@@ -225,6 +229,10 @@ curl -s http://127.0.0.1:7788/api/plugins -H 'x-panel: 1' | jq '.catalog[].id'
 curl -s -X POST http://127.0.0.1:7788/api/plugins/openclaw/license \
   -H 'x-panel: 1' -H 'content-type: application/json' \
   -d '{"key":"WPQU1.eyJwIjoib3BlbmNsYXci...","x":0}' | jq
+
+# 导入私有包（请求体就是 zip 字节，不用 multipart）
+curl -s -X POST http://127.0.0.1:7788/api/plugins/upload \
+  -H 'x-panel: 1' -H 'content-type: application/zip' --data-binary @my-plugin-1.0.0.zip | jq
 
 # 装到服务器（流式）
 curl -sN -X POST http://127.0.0.1:7788/api/servers/srv_xxx/plugins/golang/install \

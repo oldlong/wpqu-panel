@@ -43,6 +43,8 @@ type Manifest struct {
 	Install     *InstallSpec        `json:"install"`
 	UI          *UISpec             `json:"ui"`
 	Package     Package             `json:"package"`
+	// Local 为真表示这是本机导入的私有包，不在公开市场上
+	Local bool `json:"local,omitempty"`
 }
 
 type Requirements struct {
@@ -89,6 +91,9 @@ type Catalog struct {
 	Schema  int        `json:"schema"`
 	Updated string     `json:"updated"`
 	Plugins []Manifest `json:"plugins"`
+	// Error 记录「远程市场拉取失败但本地还有私有包」的情况。
+	// 此时清单仍然可用，只是要把失败原因带到界面上。
+	Error string `json:"-"`
 }
 
 // InstalledInfo 记录一个插件在本机的落地情况。
@@ -177,7 +182,44 @@ func (m *Manager) FetchCatalog() (*Catalog, error) {
 
 // Catalog 带 5 分钟缓存：进页面、点详情、开安装弹窗都会读它，
 // 每次都联网既慢又容易被更新源限流。
+//
+// 返回的是「市场条目 + 本机私有包」合并后的清单，同 id 的私有包优先
+// —— 用户既然手动导入了，说明他要的就是这份。
 func (m *Manager) Catalog() (*Catalog, error) {
+	rem, err := m.remoteCatalog()
+	locals := m.Locals()
+	if err != nil {
+		if len(locals) == 0 {
+			return nil, err
+		}
+		// 断网也能看到、装上私有包，只是提示一下市场没连上
+		return &Catalog{Schema: 1, Plugins: locals, Error: err.Error()}, nil
+	}
+	if len(locals) == 0 {
+		return rem, nil
+	}
+	merged := &Catalog{Schema: rem.Schema, Updated: rem.Updated}
+	overridden := map[string]bool{}
+	for _, p := range locals {
+		overridden[p.ID] = true
+	}
+	merged.Plugins = make([]Manifest, 0, len(rem.Plugins)+len(locals))
+	for _, p := range rem.Plugins {
+		if !overridden[p.ID] {
+			merged.Plugins = append(merged.Plugins, p)
+		}
+	}
+	merged.Plugins = append(merged.Plugins, locals...)
+	sort.SliceStable(merged.Plugins, func(i, j int) bool {
+		if merged.Plugins[i].Category != merged.Plugins[j].Category {
+			return merged.Plugins[i].Category < merged.Plugins[j].Category
+		}
+		return merged.Plugins[i].ID < merged.Plugins[j].ID
+	})
+	return merged, nil
+}
+
+func (m *Manager) remoteCatalog() (*Catalog, error) {
 	m.mu.Lock()
 	if m.cache != nil && time.Since(m.cacheAt) < 5*time.Minute {
 		c := m.cache
@@ -201,6 +243,13 @@ func (m *Manager) Catalog() (*Catalog, error) {
 func (m *Manager) Find(id string) (*Manifest, error) {
 	if !ValidID(id) {
 		return nil, errors.New("插件 id 不合法")
+	}
+	// 私有包优先：同名 id 时用户导入的那份说了算
+	for _, p := range m.Locals() {
+		if p.ID == id {
+			mf := p
+			return &mf, nil
+		}
 	}
 	if c, err := m.Catalog(); err == nil {
 		for i := range c.Plugins {
@@ -227,6 +276,10 @@ func (m *Manager) Find(id string) (*Manifest, error) {
 func (m *Manager) Ensure(p Manifest) (string, error) {
 	if !ValidID(p.ID) {
 		return "", errors.New("插件 id 不合法")
+	}
+	// 私有包不下载、不验发布签名，直接从本机 zip 解压
+	if p.Local || strings.HasPrefix(p.Package.URL, "local:") {
+		return m.ensureLocal(p)
 	}
 	dest := m.localPath(p.ID)
 	if inst, ok := m.Installed()[p.ID]; ok && inst.Version == p.Version {

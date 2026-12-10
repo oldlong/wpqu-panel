@@ -32,7 +32,12 @@ func init() {
 		} else {
 			out["catalog"] = cat.Plugins
 			out["updated"] = cat.Updated
+			// 市场连不上但本机有私有包：清单照样给，失败原因也带上
+			if cat.Error != "" {
+				out["error"] = cat.Error
+			}
 		}
+		out["localCount"] = len(app.Plugins.Locals())
 
 		// 已保存的授权码（只回显摘要，不回显原文）
 		lics := map[string]any{}
@@ -134,6 +139,40 @@ func init() {
 			writeErr(w, err)
 			return
 		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
+
+	// 导入私有插件包：请求体就是 zip 原文件，不搞 multipart，前端直接 body 丢过来。
+	// 私有包只校验结构（plugin.json / 脚本是否齐全），不要求发布签名。
+	route("POST", "/api/plugins/upload", func(app *App, w http.ResponseWriter, r *http.Request, p map[string]string) {
+		buf, err := readRaw(r, plugins.MaxUploadSize)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		info, err := app.Plugins.Upload(buf)
+		if err != nil {
+			writeErr(w, badRequest(err.Error()))
+			return
+		}
+		_ = app.Store.AppendLog(map[string]any{
+			"type": "plugin", "target": "本机",
+			"detail": "导入私有包 " + info.ID + " v" + info.Version, "result": "ok",
+			"size": info.Size,
+		})
+		writeJSON(w, 200, map[string]any{"ok": true, "plugin": info})
+	})
+
+	// 删除私有插件包（连同面板里已解压的那份）
+	route("DELETE", "/api/plugins/local/:id", func(app *App, w http.ResponseWriter, r *http.Request, p map[string]string) {
+		if err := app.Plugins.RemoveLocal(p["id"]); err != nil {
+			writeErr(w, badRequest(err.Error()))
+			return
+		}
+		_ = app.Store.AppendLog(map[string]any{
+			"type": "plugin", "target": "本机",
+			"detail": "删除私有包 " + p["id"], "result": "ok",
+		})
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 

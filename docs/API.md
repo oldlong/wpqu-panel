@@ -208,7 +208,10 @@ feed only; the API accepts nothing but a fix id.
 
 Plugins come in two shapes: one with `install` puts software on a server, one with `ui` adds a tab to
 the panel (some have both). The catalogue is served from `panel.wpqu.com` and verified locally; when
-verification fails `/api/plugins` returns `catalog: []` plus a non-empty `error`.
+verification fails `/api/plugins` returns `catalog: []` plus a non-empty `error`. Private packages
+imported on this machine (`data/plugin-pkgs/`) are merged into the same `catalog` with `local: true`, and win
+over a market entry with the same id; `localCount` counts them. When the market is unreachable the catalogue
+still returns those locals and `error` explains why.
 
 | Method | Path | Body / query | Notes |
 |---|---|---|---|
@@ -217,6 +220,8 @@ verification fails `/api/plugins` returns `catalog: []` plus a non-empty `error`
 | POST | `/api/plugins/:id/license` | `key` | verifies locally, then stores; returns `{ok, product, name, expire, seats}` |
 | DELETE | `/api/plugins/:id/license` | — | `{ok}`; forget the stored key |
 | DELETE | `/api/plugins/:id` | — | `{ok}`; remove a panel-side plugin and its unpacked files (server untouched) |
+| POST | `/api/plugins/upload` | raw zip body | import a private package; returns `{ok, plugin:{id,name,version,sha256,size,uploadedAt,refreshed}}`. Layout is validated, the release signature is not required |
+| DELETE | `/api/plugins/local/:id` | — | `{ok}`; delete the private package on this machine and its unpacked copy |
 | POST | `/api/plugins/:id/install` | — | install a `ui` plugin into the panel |
 | POST | `/api/servers/:id/plugins/:pid/install` | `params` (object, keys as declared in the plugin's `install.params`) | streaming; runs the install scripts on the server |
 | POST | `/api/servers/:id/plugins/:pid/uninstall` | — | streaming; runs the uninstall script |
@@ -230,6 +235,10 @@ script as environment variables (`{"major":"22"}` → `WPQU_MAJOR=22`); a key co
 ```bash
 # browse the catalogue
 curl -s http://127.0.0.1:7788/api/plugins -H 'x-panel: 1' | jq '.catalog[].id'
+
+# import a private package (raw zip body, no multipart)
+curl -s -X POST http://127.0.0.1:7788/api/plugins/upload \
+  -H 'x-panel: 1' -H 'content-type: application/zip' --data-binary @my-plugin-1.0.0.zip | jq
 
 # store a license key
 curl -s -X POST http://127.0.0.1:7788/api/plugins/openclaw/license \

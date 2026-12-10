@@ -833,6 +833,28 @@ export default {
   '已安装': 'Installed',
   '分类': 'Category',
   '价格': 'Price',
+  '来源': 'Source',
+  '本机导入': 'Imported locally',
+  '插件市场': 'Plugin market',
+  '导入插件包': 'Import package',
+  '选择本机的 .zip 插件包': 'Pick a .zip plugin package from this computer',
+  '私有': 'Private',
+  '私有包': 'Private package',
+  '删除私有包': 'Delete private package',
+  '正在上传…': 'Uploading…',
+  '请选择 .zip 格式的插件包': 'Choose a .zip plugin package',
+  '插件包不能超过 32 MB': 'The package must be under 32 MB',
+  '已删除私有包': 'Private package deleted',
+  '这是本机导入的私有插件包，不会上传到插件市场。删除后需要重新导入才能再装。':
+    'This package was imported locally and is never uploaded to the market. Deleting it means importing the zip again to reinstall.',
+  '面板只校验包结构（plugin.json、安装脚本是否齐全），不检查发布签名。 导入后只留在本机，不会上传到插件市场。':
+    'The panel only checks the package layout (plugin.json and referenced scripts), not its signature. It stays on this machine and is never uploaded.',
+  '会删掉本机保存的插件包，以及面板里已解压的这一份（如果装过）。':
+    'Deletes the package stored on this machine and the extracted copy in the panel, if any.',
+  '已经装到服务器上的软件不受影响；以后要用，重新导入同一个 zip 即可。':
+    'Software already installed on servers is untouched. To use it again, import the same zip.',
+  '换个关键词或分类试试；也可以点右上角「导入插件包」装上自己打的私有包':
+    'Try another keyword or category, or use Import package to install your own private package',
   '支持系统': 'Platform',
   '本地状态': 'Local',
   '未下载': 'Not downloaded',

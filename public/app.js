@@ -52,6 +52,7 @@ function newPluginState() {
     error: '',
     source: '',
     updated: '',
+    localCount: 0, // 本机导入的私有包数量
   };
 }
 
@@ -5203,6 +5204,7 @@ async function loadPlugins(force = false) {
     st.error = d.error || '';
     st.source = d.source || '';
     st.updated = d.updated || '';
+    st.localCount = d.localCount || 0;
     st.loaded = true;
     syncPluginTabs();
   } catch (e) {
@@ -5242,9 +5244,11 @@ function pluginCard(mf) {
   const inst = state.plugins.installed[mf.id];
   const sv = pluginStatus(mf.id);
   const paid = mf.tier === 'paid';
-  const badge = paid
-    ? `<span class="pbadge paid">收费 · ¥${mf.priceCny || 0}</span>`
-    : `<span class="pbadge free">免费</span>`;
+  const badge = mf.local
+    ? `<span class="pbadge local">私有包</span>`
+    : paid
+      ? `<span class="pbadge paid">收费 · ¥${mf.priceCny || 0}</span>`
+      : `<span class="pbadge free">免费</span>`;
   let stateText = '';
   if (sv.installed) stateText = `已安装${sv.version ? ' ' + sv.version : ''}`;
   else if (inst) stateText = '已下载';
@@ -5288,6 +5292,7 @@ function renderPlugins() {
         </div>
         <div class="phead-tools">
           <input class="input" id="plugin-q" placeholder="搜索插件" value="${esc(st.q)}">
+          <button class="btn btn-ghost btn-sm" id="plugin-import" title="选择本机的 .zip 插件包">导入插件包</button>
           <button class="btn btn-ghost btn-sm" id="plugin-refresh">刷新市场</button>
         </div>
       </div>
@@ -5302,9 +5307,9 @@ function renderPlugins() {
     ${st.error ? `<div class="notice warn">连不上插件市场：${esc(st.error)}<br><span class="hint">已安装的插件仍可正常卸载；联网后点「刷新市场」重试。</span></div>` : ''}
     ${noServer ? `<div class="notice">还没选择服务器。可以先浏览插件，安装需要先在左侧添加并选中一台服务器。</div>` : ''}
     <div class="pgrid">
-      ${list.length ? list.map(pluginCard).join('') : `<div class="empty" style="grid-column:1/-1"><strong>没有匹配的插件</strong>换个关键词或分类试试</div>`}
+      ${list.length ? list.map(pluginCard).join('') : `<div class="empty" style="grid-column:1/-1"><strong>没有匹配的插件</strong>换个关键词或分类试试；也可以点右上角「导入插件包」装上自己打的私有包</div>`}
     </div>
-    <div class="pfoot hint">市场地址 ${esc(st.source || '—')}${st.updated ? ' · 更新于 ' + esc(st.updated) : ''}</div>`;
+    <div class="pfoot hint"><span>市场地址</span> ${esc(st.source || '—')}${st.updated ? ` · <span>更新于</span> ${esc(st.updated)}` : ''}${st.localCount ? ` · <span>私有包 ${st.localCount} 个</span>` : ''}</div>`;
 
   $('#plugin-q').addEventListener('input', (e) => {
     state.plugins.q = e.target.value;
@@ -5320,6 +5325,17 @@ function renderPlugins() {
     state.plugins.loaded = false;
     state.plugins.uiTabs = [];
     renderPlugins();
+  });
+  $('#plugin-import').addEventListener('click', importPluginFlow);
+  // 直接把 zip 拖进页面也能导入：私下传包时最顺手的方式
+  view().addEventListener('dragover', (e) => {
+    if (e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files')) e.preventDefault();
+  });
+  view().addEventListener('drop', (e) => {
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!f) return;
+    e.preventDefault();
+    importPluginFile(f);
   });
   view().querySelectorAll('[data-cat]').forEach((el) =>
     el.addEventListener('click', () => {
@@ -5395,10 +5411,12 @@ function pluginDetail(id) {
       ${highlights.length ? `<ul class="phl">${highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
       <div class="pkv">
         <div><span>分类</span><b>${esc(catLabel(mf.category))}</b></div>
-        <div><span>价格</span><b>${paid ? '¥' + (mf.priceCny || 0) : '免费'}</b></div>
+        <div><span>价格</span><b>${mf.local ? '私有' : paid ? '¥' + (mf.priceCny || 0) : '免费'}</b></div>
+        <div><span>来源</span><b>${mf.local ? '本机导入' : '插件市场'}</b></div>
         <div><span>支持系统</span><b>${esc(osList.length ? osList.join(' / ') : '不限')}</b></div>
         <div><span>本地状态</span><b>${inst ? '已下载 v' + esc(inst.version) : '未下载'}</b></div>
       </div>
+      ${mf.local ? `<div class="notice">这是本机导入的私有插件包，不会上传到插件市场。删除后需要重新导入才能再装。</div>` : ''}
       ${params.length ? `<div class="pblock"><h4>安装参数</h4>${params
         .map(
           (p) => `<label class="pfield">
@@ -5417,7 +5435,7 @@ function pluginDetail(id) {
       </div>` : ''}
       <div class="notice warn">安装脚本会在目标服务器上以 root 执行。只安装你信任的插件。</div>
     </div>`,
-    footer: `<button class="btn" id="p-close">关闭</button>${btn}`,
+    footer: `<button class="btn" id="p-close">关闭</button>${mf.local ? `<button class="btn btn-danger" id="p-remove-pkg">删除私有包</button>` : ''}${btn}`,
   });
 
   modal.querySelector('#p-close').addEventListener('click', closeModal);
@@ -5501,6 +5519,35 @@ function pluginDetail(id) {
       }
     });
   }
+  const rmPkg = modal.querySelector('#p-remove-pkg');
+  if (rmPkg) {
+    rmPkg.addEventListener('click', () => {
+      closeModal();
+      const m2 = openModal({
+        title: '删除私有包',
+        subtitle: `${pickLang(mf.name)} · v${mf.version}`,
+        body: `<p>会删掉本机保存的插件包，以及面板里已解压的这一份（如果装过）。</p>
+          <p class="hint">已经装到服务器上的软件不受影响；以后要用，重新导入同一个 zip 即可。</p>`,
+        footer: `<button class="btn" id="rmp-cancel">取消</button><button class="btn btn-danger" id="rmp-ok">删除</button>`,
+      });
+      m2.querySelector('#rmp-cancel').addEventListener('click', closeModal);
+      const okBtn = m2.querySelector('#rmp-ok');
+      okBtn.addEventListener('click', async () => {
+        okBtn.disabled = true;
+        try {
+          await api(`/api/plugins/local/${id}`, { method: 'DELETE' });
+          if (state.tab === 'plugin:' + id) state.tab = 'plugins';
+          closeModal();
+          await loadPlugins(true);
+          toast('已删除私有包');
+          renderPlugins();
+        } catch (e) {
+          okBtn.disabled = false;
+          toast(e.message, 'err');
+        }
+      });
+    });
+  }
 }
 
 function pickLangList(map) {
@@ -5509,6 +5556,88 @@ function pickLangList(map) {
   if (Array.isArray(v)) return v;
   const first = Object.values(map).find((x) => Array.isArray(x));
   return first || [];
+}
+
+/* 私有插件包：选一个 zip 传进面板，之后和官方插件一样安装 */
+
+function importPluginFlow() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.zip,application/zip';
+  input.addEventListener('change', () => {
+    const f = input.files && input.files[0];
+    if (f) importPluginFile(f);
+  });
+  input.click();
+}
+
+function importPluginFile(file) {
+  if (!/\.zip$/i.test(file.name || '')) return toast('请选择 .zip 格式的插件包', 'err');
+  if (file.size > 32 * 1024 * 1024) return toast('插件包不能超过 32 MB', 'err');
+
+  const m = openModal({
+    title: '导入插件包',
+    subtitle: `${file.name} · ${fmtBytes(file.size || 0)}`,
+    body: `<div class="bar" style="margin-bottom:10px"><i id="imp-bar" style="width:0%"></i></div>
+      <div class="note" id="imp-stage">正在上传…</div>
+      <div class="note" style="margin-top:14px">面板只校验包结构（plugin.json、安装脚本是否齐全），不检查发布签名。 导入后只留在本机，不会上传到插件市场。</div>`,
+    footer: `<button class="btn" data-close id="imp-close">取消</button>`,
+  });
+  const stage = m.querySelector('#imp-stage');
+  const bar = m.querySelector('#imp-bar');
+  const closeBtn = m.querySelector('#imp-close');
+  let done = false;
+  let xhr = null;
+
+  const fail = (msg) => {
+    done = true;
+    stage.textContent = msg;
+    stage.style.color = 'var(--danger)';
+    closeBtn.textContent = '关闭';
+  };
+
+  closeBtn.addEventListener('click', () => {
+    if (done) {
+      closeModal();
+      return;
+    }
+    if (xhr) xhr.abort();
+    closeModal();
+  });
+
+  xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/plugins/upload');
+  xhr.setRequestHeader('x-panel', '1');
+  xhr.setRequestHeader('content-type', 'application/zip');
+  xhr.upload.onprogress = (ev) => {
+    if (!ev.lengthComputable) return;
+    const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+    bar.style.width = pct + '%';
+    stage.textContent = `正在上传… ${pct}%`;
+  };
+  xhr.onload = () => {
+    let d = null;
+    try {
+      d = JSON.parse(xhr.responseText || '{}');
+    } catch {
+      d = null;
+    }
+    if (xhr.status < 200 || xhr.status >= 300) {
+      return fail((d && d.error) || `导入失败（${xhr.status}）`);
+    }
+    done = true;
+    bar.style.width = '100%';
+    const p = (d && d.plugin) || {};
+    stage.textContent = `已导入 ${p.name || p.id} v${p.version}`;
+    toast(`已导入 ${p.name || p.id} v${p.version}`, 'ok');
+    Promise.resolve(loadPlugins(true)).then(() => {
+      closeModal();
+      renderPlugins();
+      pluginDetail(p.id);
+    });  };
+  xhr.onerror = () => fail('上传失败，网络异常');
+  xhr.onabort = () => {};
+  xhr.send(file);
 }
 
 function installPlugin(mf, params) {

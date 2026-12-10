@@ -280,6 +280,40 @@ func buildZip(files map[string][]byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// ---------------------------------------------------------------- 单个插件（私有分发）
+
+// PackOnePlugin 把一个插件目录打成可以直接在面板里「导入插件包」的 zip。
+//
+// 与市场打包的区别：不写 site/、不签名、不生成索引 —— 这类包只在本机或
+// 私下传播，面板导入时只校验结构，不看发布签名。
+func PackOnePlugin(dir string) ([]byte, string, string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
+	if err != nil {
+		return nil, "", "", fmt.Errorf("读 plugin.json 失败：%w", err)
+	}
+	var mf map[string]any
+	if err := json.Unmarshal(raw, &mf); err != nil {
+		return nil, "", "", fmt.Errorf("plugin.json 不是合法 JSON：%w", err)
+	}
+	id, _ := mf["id"].(string)
+	ver, _ := mf["version"].(string)
+	if id == "" || ver == "" {
+		return nil, "", "", errors.New("plugin.json 缺少 id 或 version")
+	}
+	files, err := collectFiles(dir)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("收集文件失败：%w", err)
+	}
+	if _, ok := files["plugin.json"]; !ok {
+		return nil, "", "", errors.New("plugin.json 必须在插件目录根部")
+	}
+	zipBytes, err := buildZip(files)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return zipBytes, id, ver, nil
+}
+
 // ---------------------------------------------------------------- 升级
 
 // 只认这三类平台的可执行文件；console 版与 SHA256SUMS 不进升级清单。

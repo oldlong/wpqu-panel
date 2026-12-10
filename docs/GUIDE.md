@@ -499,6 +499,25 @@ catalogue is worse than not installing it.
 On an intranet you can point the panel at your own mirror (see `WPQU_UPDATE_BASE` in
 [15. Updates](#15-updates)); the catalogue and packages come from there, signatures still checked.
 
+### Private packages
+
+A plugin you built for one customer, or one you are not ready to publish, does not need the market.
+Use **Import package** at the top right of the Plugins tab, or drop a `.zip` onto the page.
+
+- The panel only checks the layout: `plugin.json` at the root, referenced install scripts and UI entry
+  present and non-empty, no absolute paths or `..`
+- **Release signatures are not checked** — private packages do not have one. Import only what you trust;
+  install scripts still run as root
+- The package lives in `data/plugin-pkgs/<id>/<version>.zip` and installs/uninstalls exactly like a market
+  plugin; its card carries a **Private package** badge
+- A private package with the same id wins over the market entry; delete it and the market version returns
+- Importing a higher version updates in place, and a plugin already loaded into the panel is refreshed
+  immediately
+- Limits: 32 MB per package, 800 entries, 64 MB unpacked. Another panel machine needs the zip again
+
+Build one with `go run ./cmd/wpqupack pack -src <plugin-dir> -out <file>.zip` — unsigned, nothing written
+under `site/`. Details in [PLUGIN-SPEC.zh-CN.md](PLUGIN-SPEC.zh-CN.md) section 7.6.
+
 Packages you already installed stay in `data/plugins/<id>/`, so **Reinstall** on the same version does
 not download again.
 

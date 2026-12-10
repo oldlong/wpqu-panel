@@ -2,6 +2,7 @@
 //
 //	go run ./cmd/wpqupack plugins -src ../plugins-src -site ../site -key ../site/.keys/release.key
 //	go run ./cmd/wpqupack updates -dist ../dist -site ../site -version 1.9.0 -key ../site/.keys/release.key
+//	go run ./cmd/wpqupack pack -src ../plugins-src/my-plugin -out ./my-plugin-1.0.0.zip
 //
 // 实际逻辑在 internal/pack，管理后台 wpquadmin 用的是同一份代码。
 // 生成物（全部带 .sig，面板只认签名过的）：
@@ -10,10 +11,14 @@
 //	site/api/plugins/index.json
 //	site/api/updates.json
 //	site/dl/<version>/<binary>
+//
+// pack 子命令是例外：它产出的是私有包，不上市场、不签名，供面板本地导入。
 package main
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -32,6 +37,8 @@ func main() {
 		cmdPlugins(os.Args[2:])
 	case "updates":
 		cmdUpdates(os.Args[2:])
+	case "pack":
+		cmdPack(os.Args[2:])
 	default:
 		usage()
 	}
@@ -42,6 +49,7 @@ func usage() {
 
   plugins   打包 plugins-src/* 并生成市场索引
   updates   收集 dist/* 二进制并生成升级清单
+  pack      把一个插件目录打成私有包（不上市场、不签名，面板里「导入插件包」）
 `)
 	os.Exit(2)
 }
@@ -119,6 +127,32 @@ func cmdUpdates(args []string) {
 		fmt.Printf("  ✓ %s\n", f)
 	}
 	fmt.Printf("\n升级清单：%s（%d 个平台，共 %d 个版本）\n", res.Path, res.Platforms, res.Versions)
+}
+
+// cmdPack 打一个私有插件包：不签名、不写 site，产物直接丢给面板导入。
+func cmdPack(args []string) {
+	fs := flag.NewFlagSet("pack", flag.ExitOnError)
+	src := fs.String("src", "", "插件目录（含 plugin.json）")
+	out := fs.String("out", "", "输出 zip 路径（默认 ./<id>-<version>.zip）")
+	_ = fs.Parse(args)
+	if *src == "" {
+		die("需要 -src 指定插件目录")
+	}
+	zipBytes, id, ver, err := pack.PackOnePlugin(*src)
+	if err != nil {
+		die("%v", err)
+	}
+	path := *out
+	if path == "" {
+		path = fmt.Sprintf("%s-%s.zip", id, ver)
+	}
+	if err := os.WriteFile(path, zipBytes, 0o644); err != nil {
+		die("写包失败：%v", err)
+	}
+	sum := sha256.Sum256(zipBytes)
+	fmt.Printf("  ✓ %s v%s  %.1f KB\n", id, ver, float64(len(zipBytes))/1024)
+	fmt.Printf("  %s\n  sha256 %s\n", path, hex.EncodeToString(sum[:]))
+	fmt.Print("\n这是私有包，未签名、未发布。在面板「插件 → 导入插件包」里选它即可安装。\n")
 }
 
 func loadKey(path string) ed25519.PrivateKey {
